@@ -53,7 +53,7 @@ def test_verify_rejects_expired_envelope():
     with pytest.raises(SEALError) as exc_info:
         verify_seal_envelope(envelope, key.get_public_key_bytes())
         
-    assert exc_info.value.status_code == 1004
+    assert exc_info.value.status_code == 1003
     assert "outside the allowed" in str(exc_info.value).lower()
 
 def test_verify_rejects_wrong_public_key():
