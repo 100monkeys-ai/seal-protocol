@@ -24,6 +24,9 @@ const canon = [
     input: '{"params":{"name":"t","arguments":{"z":1,"a":[{"y":2,"b":{"d":4,"c":3}},{"x":1}]}},"method":"tools/call","jsonrpc":"2.0","id":7}' },
   { name: "strings-escapes-and-unicode",
     input: '{"s":"quote \\" backslash \\\\ slash / ctl \\u0000\\u0001\\u001f\\b\\f\\n\\r\\t del \\u007f ls \\u2028 ps \\u2029 e-acute \\u00e9 emoji \\ud83d\\ude00 cjk \\u6f22"}' },
+  // A JS object lists integer-like names first in numeric order; JCS sorts every name as a string.
+  { name: "integer-like-names-sort-as-strings",
+    input: '{"b":0,"10":1,"9":2,"a":{"2":"x","10":"y","-1":"z"}}' },
   { name: "null-and-empty-containers",
     input: '{"n":null,"o":{},"a":[],"ao":[{}],"aa":[[]],"t":true,"f":false}' },
   { name: "numbers-within-ijson",

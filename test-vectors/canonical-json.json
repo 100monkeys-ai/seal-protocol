@@ -25,6 +25,11 @@
       "expected": "{\"s\":\"quote \\\" backslash \\\\ slash / ctl \\u0000\\u0001\\u001f\\b\\f\\n\\r\\t del  ls   ps   e-acute é emoji 😀 cjk 漢\"}"
     },
     {
+      "name": "integer-like-names-sort-as-strings",
+      "input": "{\"b\":0,\"10\":1,\"9\":2,\"a\":{\"2\":\"x\",\"10\":\"y\",\"-1\":\"z\"}}",
+      "expected": "{\"10\":1,\"9\":2,\"a\":{\"-1\":\"z\",\"10\":\"y\",\"2\":\"x\"},\"b\":0}"
+    },
+    {
       "name": "null-and-empty-containers",
       "input": "{\"n\":null,\"o\":{},\"a\":[],\"ao\":[{}],\"aa\":[[]],\"t\":true,\"f\":false}",
       "expected": "{\"a\":[],\"aa\":[[]],\"ao\":[{}],\"f\":false,\"n\":null,\"o\":{},\"t\":true}"
