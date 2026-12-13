@@ -178,7 +178,7 @@ message_bytes = create_canonical_message(
 )
 ```
 
-Returns the UTF-8 encoded bytes of the deterministic canonical JSON (sorted keys, no whitespace) over which the signature is computed.
+Returns the UTF-8 encoded bytes of the deterministic JCS (RFC 8785) canonical JSON over which the signature is computed.
 
 ---
 
