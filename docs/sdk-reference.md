@@ -163,8 +163,8 @@ The canonical message is constructed as:
 
 Rules:
 
-- Keys are sorted alphabetically at all levels.
-- No whitespace.
+- It is JCS, RFC 8785: members sorted by the UTF-16 code units of their names at all levels, no whitespace, ECMAScript number formatting.
+- A payload outside I-JSON (a number that is not finite or beyond +/-(2^53-1)) raises `ValueError`.
 - `timestamp` is an integer (Unix seconds), not the ISO string.
 - The result is UTF-8 encoded.
 
@@ -376,7 +376,7 @@ const messageBytes = createCanonicalMessage(
 ): Uint8Array
 ```
 
-Produces the UTF-8 canonical JSON byte sequence (sorted keys, no whitespace, integer timestamp) over which the signature is computed. Deterministic across Python and TypeScript implementations given the same inputs.
+Produces the UTF-8 JCS (RFC 8785) byte sequence (integer timestamp) and throws for a payload outside I-JSON, over which the signature is computed. Deterministic across Python and TypeScript implementations given the same inputs.
 
 ---
 

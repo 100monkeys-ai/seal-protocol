@@ -21,57 +21,71 @@ export interface SealEnvelope {
     timestamp: string;
 }
 
+/** The largest magnitude an I-JSON number may have (RFC 7493 section 2.2). */
+const IJSON_LIMIT = Number.MAX_SAFE_INTEGER;
+
 /**
- * Construct democratic, deterministic message byte sequence for signing/verification.
- * Following RFC canonical definitions.
+ * Refuses a payload outside I-JSON (RFC 7493): a number that is not finite or
+ * whose magnitude exceeds 2^53 - 1 cannot be signed or verified (SEAL v1 RFC
+ * section 7.3).
+ */
+export function assertIJson(value: unknown, path = 'payload'): void {
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value) || Math.abs(value) > IJSON_LIMIT) {
+            throw new Error(`${path} is outside I-JSON: ${value} is not a finite number within +/-(2^53-1)`);
+        }
+    } else if (Array.isArray(value)) {
+        value.forEach((v, i) => assertIJson(v, `${path}[${i}]`));
+    } else if (value !== null && typeof value === 'object') {
+        for (const [k, v] of Object.entries(value)) assertIJson(v, `${path}.${k}`);
+    }
+}
+
+/**
+ * The JSON Canonicalization Scheme (RFC 8785) serialization of a value: keys
+ * sorted by UTF-16 code units at every level, ECMAScript number and string
+ * serialization, no whitespace. A member whose value is undefined is left out,
+ * as JSON.stringify leaves it out.
+ */
+export function canonicalize(value: unknown): string {
+    if (typeof value === 'number') {
+        if (!Number.isFinite(value)) {
+            throw new Error(`JCS cannot serialize the number ${value}`);
+        }
+        return JSON.stringify(value);
+    }
+    if (value === null || typeof value !== 'object') {
+        return JSON.stringify(value);
+    }
+    if (Array.isArray(value)) {
+        return '[' + value.map(canonicalize).join(',') + ']';
+    }
+    const record = value as Record<string, unknown>;
+    const members = Object.keys(record)
+        .sort()
+        .filter((k) => record[k] !== undefined)
+        .map((k) => JSON.stringify(k) + ':' + canonicalize(record[k]));
+    return '{' + members.join(',') + '}';
+}
+
+/**
+ * The canonical message an envelope's signature covers (SEAL v1 RFC section
+ * 7.3): the JCS serialization of {payload, security_token, timestamp}, the
+ * timestamp in Unix seconds, as UTF-8. A payload outside I-JSON is refused.
  */
 export function createCanonicalMessage(
     securityToken: string,
     payload: McpPayload,
     timestampUnix: number
 ): Uint8Array {
-    const message = {
-        security_token: securityToken,
-        payload: payload,
-        timestamp: timestampUnix,
-    };
-
-    // Stringify with sorted keys and no whitespaces
-    const canonicalJson = stableStringify(message);
-
-    // Encode into utf-8 arrays for signing boundaries
-    return new TextEncoder().encode(canonicalJson);
-}
-
-/**
- * Helper to stringify an object with keys sorted alphabetically.
- */
-function stableStringify(obj: unknown): string {
-    if (obj === null || typeof obj !== 'object') {
-        return JSON.stringify(obj);
-    }
-
-    if (Array.isArray(obj)) {
-        const len = obj.length;
-        let res = '[';
-        for (let i = 0; i < len; i++) {
-            res += (i ? ',' : '') + stableStringify(obj[i]);
-        }
-        res += ']';
-        return res;
-    }
-
-    const value = obj as Record<string, unknown>;
-    const keys = Object.keys(value).sort();
-    let res = '{';
-    for (let i = 0; i < keys.length; i++) {
-        const key = keys[i];
-        if (value[key] !== undefined) {
-            res += (i ? ',' : '') + JSON.stringify(key) + ':' + stableStringify(value[key]);
-        }
-    }
-    res += '}';
-    return res;
+    assertIJson(payload);
+    return new TextEncoder().encode(
+        canonicalize({
+            payload,
+            security_token: securityToken,
+            timestamp: timestampUnix,
+        }),
+    );
 }
 
 /**

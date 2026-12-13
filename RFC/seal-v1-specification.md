@@ -464,11 +464,7 @@ canonical_message = {
 }
 ```
 
-Canonicalization MUST follow:
-
-1. JSON object field ordering: Alphabetical by key name
-2. No whitespace (compact representation)
-3. Timestamp as integer (Unix seconds, not ISO 8601 string)
+The canonical representation is the JSON Canonicalization Scheme, JCS [RFC8785]: object members sorted by the UTF-16 code units of their names at every nesting level, no whitespace, and ECMAScript serialization of numbers and strings. The timestamp is an integer (Unix seconds, not the ISO 8601 string). The payload MUST be I-JSON [RFC7493].
 
 See [Section 7.3](#73-canonical-message-construction) for detailed algorithm.
 
@@ -1022,53 +1018,41 @@ Security Tokens MUST conform to [RFC 7519](https://www.rfc-editor.org/rfc/rfc751
 
 ### 7.3. Canonical Message Construction
 
-To ensure deterministic signature verification, the signed message MUST be canonicalized:
+To ensure deterministic signature verification, the signed message MUST be canonicalized with the JSON Canonicalization Scheme, JCS [RFC8785].
 
 #### 7.3.1. Canonicalization Algorithm
 
 ```python
 def construct_canonical_message(security_token, payload, timestamp_iso):
     """
-    Construct deterministic message for signing/verification
-    
+    Construct the bytes an envelope's signature covers.
+
     Args:
         security_token: JWT string
-        payload: MCP JSON-RPC object (dict)
+        payload: MCP JSON-RPC object, which MUST be I-JSON (Section 7.3.2)
         timestamp_iso: ISO 8601 timestamp string
-    
+
     Returns:
-        bytes: UTF-8 encoded JSON
+        bytes: the JCS (RFC 8785) serialization, UTF-8 encoded
     """
-    # Convert ISO 8601 timestamp to Unix seconds (integer)
-    timestamp_unix = parse_iso8601_to_unix(timestamp_iso)
-    
-    # Construct message object
+    assert_ijson(payload)  # Section 7.3.2: refuse, never round
     message = {
-        "security_token": security_token,
         "payload": payload,
-        "timestamp": timestamp_unix
+        "security_token": security_token,
+        "timestamp": parse_iso8601_to_unix(timestamp_iso),
     }
-    
-    # Serialize to JSON with:
-    # - Sorted keys (alphabetical order)
-    # - No whitespace (compact format)
-    # - UTF-8 encoding
-    canonical_json = json.dumps(
-        message, 
-        sort_keys=True, 
-        separators=(',', ':'),
-        ensure_ascii=False
-    )
-    
-    return canonical_json.encode('utf-8')
+    return jcs_canonicalize(message)  # RFC 8785, e.g. the rfc8785 package
 ```
 
 #### 7.3.2. Implementation Notes
 
-- **Key Ordering**: MUST be lexicographically sorted (ASCII byte order)
-- **Whitespace**: MUST have no spaces, newlines, or indentation
-- **Floating Point**: Numbers MUST use standard JSON number format (no exponential notation unless necessary)
-- **Unicode**: MUST use UTF-8 encoding, not ASCII escape sequences
+- **Algorithm**: JCS, RFC 8785. An implementation MUST produce byte-identical output to it; a general-purpose serializer with sorted keys is not enough on its own, because number formatting differs between languages (Python writes `1.0` and `1e-07` where JCS writes `1` and `1e-7`).
+- **Key ordering**: members are sorted by the UTF-16 code units of their names, at every nesting level, objects inside arrays included (RFC 8785 section 3.2.3). This differs from UTF-8 byte order and from code point order only where a name holds a character outside the Basic Multilingual Plane.
+- **Whitespace**: none.
+- **Numbers**: the ECMAScript serialization of the IEEE 754 double (RFC 8785 section 3.2.2.3).
+- **Strings**: escaped as RFC 8785 section 3.2.2.2 states (`\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t`, other control characters as lowercase `\u00xx`); every other character, `/` and non-ASCII included, is written as itself, UTF-8 encoded.
+- **I-JSON payloads**: the payload MUST be I-JSON [RFC7493]. A number that is not finite, or whose magnitude exceeds 2^53 - 1, MUST be refused by a signer before signing and by a verifier before verifying, with a malformed-envelope error (1000). It is never rounded: a rounded number would be signed as a value its sender did not send.
+- **Test vectors**: `test-vectors/canonical-json.json` in this repository (Appendix C.3). Every implementation MUST pass all of them.
 
 ### 7.4. Key Management
 
@@ -1795,6 +1779,12 @@ IANA is requested to create a registry for standard SecurityContext names:
 [RFC4648] Josefsson, S., "The Base16, Base32, and Base64 Data Encodings", RFC 4648, DOI 10.17487/RFC4648, October 2006,  
 <https://www.rfc-editor.org/info/rfc4648>
 
+[RFC7493] Bray, T., Ed., "The I-JSON Message Format", RFC 7493, DOI 10.17487/RFC7493, March 2015,  
+<https://www.rfc-editor.org/info/rfc7493>
+
+[RFC8785] Rundgren, A., Jordan, B., and S. Erdtman, "JSON Canonicalization Scheme (JCS)", RFC 8785, DOI 10.17487/RFC8785, June 2020,  
+<https://www.rfc-editor.org/info/rfc8785>
+
 [MCP-SPEC] Anthropic, "Model Context Protocol Specification", November 2024,  
 <https://modelcontextprotocol.io/specification>
 
@@ -1960,6 +1950,7 @@ import os
 import json
 import base64
 import requests
+import rfc8785
 from datetime import datetime
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
@@ -2020,11 +2011,12 @@ class SEALClient:
         timestamp_iso = datetime.utcnow().isoformat() + "Z"
         timestamp_unix = int(datetime.utcnow().timestamp())
         
-        canonical_message = json.dumps({
+        # JCS, RFC 8785 (Section 7.3); the payload must be I-JSON
+        canonical_message = rfc8785.dumps({
             "security_token": self.security_token,
             "payload": mcp_payload,
             "timestamp": timestamp_unix
-        }, sort_keys=True, separators=(',', ':')).encode('utf-8')
+        })
         
         # Sign with Ed25519
         signature = self.private_key.sign(canonical_message)
@@ -2178,11 +2170,13 @@ e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155
 {"payload":{"id":1,"jsonrpc":"2.0","method":"test"},"security_token":"eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl","timestamp":1708261921}
 ```
 
-**SHA-256 Hash** (for verification):
+### C.3. Canonical Form Test Vectors
 
-```markdown
-1a2b3c4d5e6f7g8h9i0j (implementation-specific)
-```
+`test-vectors/canonical-json.json`, generated by `test-vectors/generate.js`, holds the vectors every implementation is tested against:
+
+- `canonicalize`: input JSON text and its JCS serialization: the examples of RFC 8785 sections 3.2.2 and 3.2.3, the IEEE 754 values of RFC 8785 Appendix B, nested members out of order inside objects and arrays, escapes and non-ASCII strings, empty containers, and numbers within I-JSON.
+- `refuse_at_signing_and_verification`: payloads outside I-JSON, which a signer and a verifier MUST refuse.
+- `envelopes`: payloads, their canonical messages, and their signatures under a fixed test key (never a real one), which a verifier MUST accept.
 
 ---
 
