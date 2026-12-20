@@ -173,7 +173,7 @@ SEAL prevents this by:
 | **SealSession** | Aggregate: agent keypair + token + SecurityContext for one execution |
 | **PolicyEngine** | Gateway component; evaluates deny list → capabilities → default deny |
 | **Confused Deputy** | Attack class SEAL prevents; unauthorized tool call via privileged proxy |
-| **Canonical message** | Sorted-key compact JSON over which signature is computed |
+| **Canonical message** | The JCS (RFC 8785) serialization over which the signature is computed |
 | **Ephemeral keypair** | Ed25519 keys generated per-session, never persisted |
 | **workload_id** | Caller-supplied identifier for the current execution (e.g., execution UUID) |
 | **Non-repudiation** | Cryptographic proof agent signed the message; agent cannot later deny it |

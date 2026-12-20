@@ -1,6 +1,8 @@
-import json
+import math
 from datetime import datetime, timezone
-from typing import Dict, Any
+from typing import Any, Dict
+
+import rfc8785
 
 from .crypto import Ed25519Key
 
@@ -14,34 +16,60 @@ def parse_iso8601_to_unix(timestamp_iso: str) -> int:
     dt = datetime.fromisoformat(clean_iso)
     return int(dt.timestamp())
 
+# The largest magnitude an I-JSON number may have (RFC 7493 section 2.2).
+IJSON_LIMIT = 2**53 - 1
+
+
+def assert_ijson(value: Any, path: str = "payload") -> None:
+    """
+    Refuse a payload outside I-JSON (RFC 7493): a number that is not finite or
+    whose magnitude exceeds 2^53 - 1 cannot be signed or verified (SEAL v1 RFC
+    section 7.3). Raises ValueError.
+    """
+    if isinstance(value, bool):
+        return
+    if isinstance(value, (int, float)):
+        if not math.isfinite(value) or abs(value) > IJSON_LIMIT:
+            raise ValueError(
+                f"{path} is outside I-JSON: {value} is not a finite number within +/-(2^53-1)"
+            )
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            assert_ijson(v, f"{path}[{i}]")
+    elif isinstance(value, dict):
+        for k, v in value.items():
+            assert_ijson(v, f"{path}.{k}")
+
+
+def canonicalize(value: Any) -> bytes:
+    """
+    The JSON Canonicalization Scheme (RFC 8785) serialization of a value, as
+    UTF-8: keys sorted by UTF-16 code units at every level, ECMAScript number
+    and string serialization, no whitespace. Raises ValueError for a number
+    JCS cannot serialize.
+    """
+    try:
+        return rfc8785.dumps(value)
+    except rfc8785.CanonicalizationError as e:
+        raise ValueError(f"JCS cannot serialize the value: {e}") from e
+
+
 def create_canonical_message(security_token: str, payload: Dict[str, Any], timestamp_unix: int) -> bytes:
     """
-    Construct democratic, deterministic message byte sequence for signing/verification.
-    
-    Args:
-        security_token: JWT string representation.
-        payload: Standard MCP JSON-RPC object dictionary.
-        timestamp_unix: Unix integer tracking creation seconds.
-        
-    Returns:
-        bytes: UTF-8 encoded JSON matching RFC requirements.
+    The canonical message an envelope's signature covers (SEAL v1 RFC section
+    7.3): the JCS serialization of {payload, security_token, timestamp}, the
+    timestamp in Unix seconds, as UTF-8. A payload outside I-JSON is refused
+    with ValueError.
     """
-    message = {
-        "security_token": security_token,
-        "payload": payload,
-        "timestamp": timestamp_unix
-    }
-    
-    # Serialize to JSON with sorted keys, no whitespace, and ensure ASCII is false
-    # to support accurate UTF-8 canonical transmission of payload data natively.
-    canonical_json = json.dumps(
-        message,
-        sort_keys=True,
-        separators=(',', ':'),
-        ensure_ascii=False
+    assert_ijson(payload)
+    return canonicalize(
+        {
+            "payload": payload,
+            "security_token": security_token,
+            "timestamp": timestamp_unix,
+        }
     )
-    
-    return canonical_json.encode('utf-8')
+
 
 def create_seal_envelope(security_token: str, mcp_payload: Dict[str, Any], private_key: Ed25519Key) -> Dict[str, Any]:
     """

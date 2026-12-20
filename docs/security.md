@@ -104,7 +104,7 @@ The `security_token` is a JWT signed with EdDSA (Ed25519). JWT was chosen becaus
 The signature is **not** computed over the serialized wire format JSON (which can vary in key ordering and whitespace). Instead, a deterministic canonical form is used:
 
 ```markdown
-canonical_message = UTF8(JSON_with_sorted_keys_no_whitespace({
+canonical_message = UTF8(JCS({
     "payload": <mcp_payload>,
     "security_token": "<JWT>",
     "timestamp": <unix_integer>
@@ -113,12 +113,12 @@ canonical_message = UTF8(JSON_with_sorted_keys_no_whitespace({
 
 Rules:
 
-- Keys sorted alphabetically at **all nesting levels**.
-- No whitespace (no spaces, no newlines).
+- JCS, the JSON Canonicalization Scheme (RFC 8785): members sorted by the UTF-16 code units of their names at **all nesting levels**, no whitespace, ECMAScript number and string serialization.
 - `timestamp` as an integer, not a string.
+- The payload is I-JSON (RFC 7493): a number that is not finite or whose magnitude exceeds 2^53 - 1 is refused at signing and at verification, never rounded.
 - UTF-8 encoding.
 
-This ensures Python and TypeScript implementations produce identical bytes for the same inputs, enabling cross-language interoperability and test vector validation.
+Every implementation produces identical bytes for the same inputs, and is tested against `test-vectors/canonical-json.json` (RFC Appendix C.3).
 
 ---
 

@@ -178,7 +178,7 @@ const messageBytes = createCanonicalMessage(
 );
 ```
 
-Returns a `Uint8Array` of the UTF-8 encoded canonical JSON (sorted keys, no whitespace) over which the signature is computed.
+Returns a `Uint8Array` of the UTF-8 encoded JCS (RFC 8785) canonical JSON over which the signature is computed.
 
 ---
 
