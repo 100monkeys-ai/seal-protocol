@@ -198,6 +198,26 @@ Server-side primitive to verify an incoming `SealEnvelope`. Reconstructs the can
 
 ---
 
+## Service Envelope
+
+A platform service signs each call it makes to another service with a service envelope (RFC Appendix G). The Rust crate in `rust/` implements the same envelope; both pass `test-vectors/service-envelope.json`.
+
+```typescript
+import { Ed25519Key, signServiceEnvelope, envelopeToJson, GRPC_METHOD, GRPC_METADATA_KEY } from '@100monkeys-ai/seal-protocol';
+
+const key = await Ed25519Key.fromSeed(seed);            // the service's persistent key
+const body = serialize(request);                        // the exact bytes that go on the wire
+const envelope = await signServiceEnvelope(key, {
+    securityToken: serviceToken,                        // from POST /v1/seal/service-attest
+    method: GRPC_METHOD,
+    pathOrRpc: '/aegis.execution_events.v1.ExecutionEvents/Publish',
+    body,
+}, Math.floor(Date.now() / 1000));
+metadata.set(GRPC_METADATA_KEY, envelopeToJson(envelope));
+```
+
+A receiver builds one `Verifier` with its issuer, its own audience name, a `RoleTable` and the issuer's `JwksCache`, and calls `verify(envelope, request, now)` on every call. A `Refusal` names the check that failed; log it and answer only 401 or `UNAUTHENTICATED`.
+
 ## Error Handling
 
 ```typescript

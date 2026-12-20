@@ -118,6 +118,7 @@ Appendix C: [Test Vectors](#appendix-c-test-vectors)
 Appendix D: [Compliance Mapping](#appendix-d-compliance-mapping)  
 Appendix E: [gRPC Transport Binding](#appendix-e-grpc-transport-binding)  
 Appendix F: [Future Work](#appendix-f-future-work)  
+Appendix G: [Service Envelope](#appendix-g-service-envelope)  
 
 ---
 
@@ -2404,6 +2405,81 @@ The following topics are considered for future versions of SEAL:
 - Standardize rate limit algorithms (token bucket, sliding window)
 - Define distributed rate limiting for multi-Gateway deployments
 - Specify error response format when rate limit exceeded
+
+---
+
+## Appendix G: Service Envelope
+
+The envelopes of the body of this specification carry an agent's call to a tool. A **service envelope** carries one platform service's call to another: an orchestrator calling a gateway, a workflow worker reporting to the orchestrator. It reuses SEAL's Ed25519 signature and JCS canonical form (Section 7.3) and adds a token that names a service instead of an agent. The Rust crate in `rust/` and the TypeScript SDK (`sdk/typescript`, `service.ts`) implement it and pass the same vectors, `test-vectors/service-envelope.json`. A receiver verifies with one of them and writes no verifier of its own.
+
+### G.1. Service Token
+
+The SEAL issuer signs a service token with the key it publishes in its JWKS. It is a JWT whose header is `{"alg":"RS256","typ":"seal-service+jwt","kid":<the key's RFC 7638 thumbprint>}`, with these claims:
+
+| Claim | Meaning |
+| --- | --- |
+| `iss` | The issuer's origin. |
+| `sub` | `svc:<service>/<instance>`. |
+| `aud` | The receivers the token is for: a string or an array of strings. |
+| `role` | The caller's role, which the receiver's role table maps to routes. |
+| `cnf.jkt` | The RFC 7638 thumbprint of the caller's Ed25519 public key, `{"crv":"Ed25519","kty":"OKP","x":<key>}` hashed with SHA-256 and encoded as unpadded base64url. |
+| `tid` | The tenant, for a caller that serves one tenant only. |
+| `iat`, `exp` | Issue and expiry, Unix seconds. `exp - iat` is at most 3600. |
+| `jti` | A unique identifier. |
+
+A receiver refuses a token whose `typ` is not `seal-service+jwt`, so no other token the issuer signs can stand in for one.
+
+### G.2. Envelope and Canonical Message
+
+```json
+{
+  "protocol": "seal/v1",
+  "security_token": "<service token>",
+  "act_token": "<the run's security token, when the call is made for a run>",
+  "public_key": "<the caller's Ed25519 public key, unpadded base64url>",
+  "payload_digest": "<SHA-256 of the body as sent, lowercase hex>",
+  "method": "<HTTP method, uppercase, or GRPC>",
+  "path_or_rpc": "<HTTP path and query, or the gRPC path /package.Service/Method>",
+  "timestamp": 1766200000,
+  "signature": "<Ed25519 signature, standard base64>"
+}
+```
+
+- `act_token` is left out when absent. No other member is optional, and a receiver refuses an envelope with a member not listed here.
+- `timestamp` is an integer number of Unix seconds.
+- The canonical message is the JCS serialization (Section 7.3) of every member except `signature`, as UTF-8. `signature` is the Ed25519 signature of those bytes by the key in `public_key`.
+- `payload_digest` covers the bytes the caller sent and the receiver received, never a re-encoding of a parsed message. For gRPC it is the serialized message inside the length-prefixed frame; for HTTP it is the request body. An empty body has the digest of zero bytes.
+- On gRPC the envelope's JSON bytes are the binary metadata `seal-envelope-bin`. On HTTP the header `Seal-Envelope` carries the unpadded base64url of those bytes. A receiver refuses an envelope larger than 64 KiB.
+
+### G.3. Proof of Possession
+
+A service obtains its token from the issuer's attestation endpoint, `POST /v1/seal/service-attest`. Its request carries an envelope whose `security_token` is the empty string and which has no `act_token`, signed by the key the token will bind. The issuer checks the signature by `public_key`, the timestamp and replay (check 4) and the binding to the request (check 5), and takes the caller's identity from the channel, never from the body. An empty `security_token` is refused on every other route.
+
+### G.4. Verification
+
+The receiver runs seven checks, in this order. A refusal is answered as HTTP 401 or gRPC `UNAUTHENTICATED`; the check that failed is written to the receiver's log and never into the answer.
+
+1. **Token signature.** The token is an RS256 JWT of `typ` `seal-service+jwt`, signed by the issuer key its `kid` names. A receiver that does not know the `kid` fetches the JWKS again, at most once every 30 seconds.
+2. **Token claims.** `iss` is the issuer's origin; `aud` names the receiver; `exp` has not passed; `iat` is at most 30 seconds ahead; `exp - iat` is at most 3600.
+3. **Envelope signature.** `protocol` is `seal/v1`; the thumbprint of `public_key` is `cnf.jkt`; `signature` verifies over the canonical message (strict Ed25519 verification).
+4. **Freshness.** `timestamp` is within 30 seconds of the receiver's clock, and the pair (token `jti`, SHA-256 of the canonical message) has not been seen in the last 60 seconds.
+5. **Binding.** `method`, `path_or_rpc` and `payload_digest` are the request's own.
+6. **Role.** The receiver's role table permits `role` on `path_or_rpc`.
+7. **Act token.** When present: the role may act for a run; the token is the issuer's (same JWKS and `iss`) and is a run's security token, not a service token; it has not expired, or the receiver holds its run within a grace period; its `tenant_id` and `exec_id` agree with any tenant or execution the request names.
+
+### G.5. AEGIS Role Table
+
+| Role | Routes | Act token |
+| --- | --- | --- |
+| `worker` | `/aegis.execution_events.v1.ExecutionEvents/` only | Never |
+| `orchestrator`, `gateway` | As each receiver configures | May present |
+| `zaru`, `cortex`, `node`, `edge` | As each receiver configures | Never |
+
+The issuer grants a role only the audiences the role may address; `worker` may address `orchestrator` only.
+
+### G.6. Test Vectors
+
+`test-vectors/service-envelope.json`, generated by `test-vectors/generate-service.js` with test keys made for it alone, lists valid envelopes with their canonical messages and the caller each admits, and refused envelopes each failing exactly one check. An implementation accepts every valid envelope, re-signs each byte for byte from its seed, and refuses each refused envelope at the check the vector names.
 
 ---
 

@@ -24,6 +24,21 @@ export class Ed25519Key {
     }
 
     /**
+     * The keypair of a 32-byte Ed25519 seed: a service's persistent key, read
+     * from where the service keeps it. The seed is copied; the caller's bytes
+     * are left as they are.
+     */
+    public static async fromSeed(seed: Uint8Array): Promise<Ed25519Key> {
+        if (seed.length !== 32) {
+            throw new Error('An Ed25519 seed is 32 bytes');
+        }
+        const key = new Ed25519Key();
+        key.privateKey = Uint8Array.from(seed);
+        key.publicKey = await ed.getPublicKeyAsync(key.privateKey);
+        return key;
+    }
+
+    /**
      * Produce an Ed25519 signature of the given canonical message bytes.
      */
     public async sign(message: Uint8Array): Promise<Uint8Array> {
