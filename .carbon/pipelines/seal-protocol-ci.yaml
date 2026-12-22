@@ -1,0 +1,239 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright 2026 100monkeys.ai
+#
+# seal-protocol's ci pipeline (zaru ITEM-1132; Carbon Forge ADR-0216,
+# ADR-0217 D2.2 and D4; zaru ADR-0229): the checks of .github/workflows/*.yml
+# translated onto AEGIS, as aegis-orchestrator's were (zaru ITEM-726). Its
+# parity with GitHub, job by job, is recorded on ITEM-1132, and
+# sdk/typescript/__tests__/carbon-pipelines.test.ts names every GitHub job's
+# states, or the reason it has none yet.
+#
+# The pipeline is named for the tree, not `ci`: a pipeline name is unique in
+# the workspace (Carbon SCM R12.1), and aegis-orchestrator's is `ci`.
+#
+# Until the cutover this pipeline only shadows GitHub (ADR-0229 D1.3): its
+# runs never gate and never publish, and are compared with GitHub's runs on
+# the same commit, job by job (ADR-0229 D2).
+#
+# Translated: ci.yml (lint-and-build, test, python-test) and security.yml's
+# pip-audit and npm-audit. Not yet, each with its reason in the test:
+# security.yml's codeql and npm-publish.yml.
+#
+# The run's tree is materialized by the start into the volume `tree` (AEGIS
+# ADR-147 C4); each step mounts it read-only at /workspace and works on a
+# copy, so no step's writes reach another's. That is GitHub's
+# actions/checkout. npm's download cache is kept per job, as setup-node's
+# `cache: npm` kept it.
+#
+# Node: ci.yml's test matrix is the engines floor (package.json, 22) and
+# .nvmrc (24), one state each; every other Node job runs .nvmrc's. Python is
+# ci.yml's 3.12.
+#
+# Images: every image is pinned by digest through ghcr.io/100monkeys-ai/mirror
+# (100monkeys-ai/image-mirror images.yaml):
+#   node 24   public.ecr.aws/docker/library/node 24-slim       sha256:c86ecead…
+#   node 22   public.ecr.aws/docker/library/node 22-alpine     sha256:83d923b3…  (the mirror's only Node 22)
+#   python    public.ecr.aws/docker/library/python 3.12-slim   sha256:5b5fe805…
+name: seal-protocol-ci
+
+# push to main is lane.landed, a version tag is cut.taken, a pull request is
+# lane.updated: the definition is always the trunk's (ADR-0217 D2.3). Every
+# lane runs: no paths filter on lane.updated (the zaru-fleet coordinator,
+# 2026-12-22, on zaru ITEM-1089), so ci.yml's paths filter and
+# security.yml's weekly schedule are not carried over (recorded on
+# ITEM-1132).
+on:
+  lane.updated: {}
+  lane.landed: {}
+  cut.taken: {}
+
+# A trunk run's group is its revision, which no other run shares, so
+# cancel_in_progress cancels only a lane's earlier run (ADR-0217 D3.10).
+concurrency:
+  group: 'seal-protocol-ci-{{#if input.carbon_pipeline.lane}}lane-{{input.carbon_pipeline.lane}}{{else}}rev-{{input.carbon_pipeline.revision_id}}{{/if}}'
+  cancel_in_progress: true
+
+spec:
+  apiVersion: 100monkeys.ai/v1
+  kind: Workflow
+  metadata:
+    name: seal-protocol-ci
+    version: '1.0.0'
+    description: The seal-protocol ci pipeline, translated from .github/workflows.
+    labels:
+      pipeline: seal-protocol-ci
+  spec:
+    initial_state: START
+    states:
+      # Every job needs START, as every GitHub job starts from the event: the
+      # initial state cannot declare needs (AEGIS ADR-015, Update of
+      # 2026-12-19), and a needs state starts once START has ended.
+      START:
+        kind: Action
+        action: update_blackboard
+        args:
+          pipeline: seal-protocol-ci
+          revision: '{{input.carbon_pipeline.revision_id}}'
+        transitions: []
+
+      # ---- ci.yml lint-and-build: Lint & Build ----------------------------
+      LINT_AND_BUILD:
+        kind: ContainerRun
+        name: Lint & Build
+        needs: [START]
+        image: ghcr.io/100monkeys-ai/mirror/public.ecr.aws/docker/library/node:24-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c
+        shell: true
+        command:
+          - |
+            set -eu
+            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            npm ci
+            npm run build
+        env:
+          npm_config_cache: /cache/npm
+        volumes:
+          - { name: tree, mount_path: /workspace, read_only: true }
+        resources: { cpu: 2000, memory: 4Gi, timeout: 20m }
+        cache:
+          key: npm-seal-protocol-lint-and-build
+          restore_keys: [npm-seal-protocol-]
+          paths: [/cache/npm]
+        network:
+          egress:
+            - preset: npm
+        transitions: []
+
+      # ---- ci.yml test: Test (Node 22) ------------------------------------
+      TEST_NODE_22:
+        kind: ContainerRun
+        name: Test (Node 22)
+        needs: [START]
+        image: ghcr.io/100monkeys-ai/mirror/public.ecr.aws/docker/library/node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+        shell: true
+        command:
+          - |
+            set -eu
+            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            npm ci
+            npm test
+        env:
+          npm_config_cache: /cache/npm
+        volumes:
+          - { name: tree, mount_path: /workspace, read_only: true }
+        resources: { cpu: 2000, memory: 4Gi, timeout: 20m }
+        cache:
+          key: npm-seal-protocol-test-node-22
+          restore_keys: [npm-seal-protocol-]
+          paths: [/cache/npm]
+        network:
+          egress:
+            - preset: npm
+        transitions: []
+
+      # ---- ci.yml test: Test (Node 24) ------------------------------------
+      TEST_NODE_24:
+        kind: ContainerRun
+        name: Test (Node 24)
+        needs: [START]
+        image: ghcr.io/100monkeys-ai/mirror/public.ecr.aws/docker/library/node:24-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c
+        shell: true
+        command:
+          - |
+            set -eu
+            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            npm ci
+            npm test
+        env:
+          npm_config_cache: /cache/npm
+        volumes:
+          - { name: tree, mount_path: /workspace, read_only: true }
+        resources: { cpu: 2000, memory: 4Gi, timeout: 20m }
+        cache:
+          key: npm-seal-protocol-test-node-24
+          restore_keys: [npm-seal-protocol-]
+          paths: [/cache/npm]
+        network:
+          egress:
+            - preset: npm
+        transitions: []
+
+      # ---- ci.yml python-test: Test (Python) ------------------------------
+      PYTHON_TEST:
+        kind: ContainerRun
+        name: Test (Python)
+        needs: [START]
+        image: ghcr.io/100monkeys-ai/mirror/public.ecr.aws/docker/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+        shell: true
+        command:
+          - |
+            set -eu
+            cp -a /workspace/. /src/ && cd /src/sdk/python
+            pip install -e '.[dev]'
+            pytest
+        env:
+          PIP_CACHE_DIR: /cache/pip
+        volumes:
+          - { name: tree, mount_path: /workspace, read_only: true }
+        resources: { cpu: 2000, memory: 4Gi, timeout: 20m }
+        cache:
+          key: pip-seal-protocol-python-test
+          restore_keys: [pip-seal-protocol-]
+          paths: [/cache/pip]
+        network:
+          egress:
+            - preset: pypi
+        transitions: []
+
+      # ---- security.yml pip-audit: Python Dependency Audit ----------------
+      PIP_AUDIT:
+        kind: ContainerRun
+        name: Python Dependency Audit
+        needs: [START]
+        image: ghcr.io/100monkeys-ai/mirror/public.ecr.aws/docker/library/python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+        shell: true
+        command:
+          - |
+            set -eu
+            cp -a /workspace/. /src/ && cd /src/sdk/python
+            pip install pip-audit && pip install -e .
+            pip-audit
+        env:
+          PIP_CACHE_DIR: /cache/pip
+        volumes:
+          - { name: tree, mount_path: /workspace, read_only: true }
+        resources: { cpu: 1000, memory: 2Gi, timeout: 20m }
+        cache:
+          key: pip-seal-protocol-pip-audit
+          restore_keys: [pip-seal-protocol-]
+          paths: [/cache/pip]
+        network:
+          egress:
+            - preset: pypi
+        transitions: []
+
+      # ---- security.yml npm-audit: npm Dependency Audit -------------------
+      NPM_AUDIT:
+        kind: ContainerRun
+        name: npm Dependency Audit
+        needs: [START]
+        image: ghcr.io/100monkeys-ai/mirror/public.ecr.aws/docker/library/node:24-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c
+        shell: true
+        command:
+          - |
+            set -eu
+            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            npm ci
+            npm audit --audit-level=moderate
+        env:
+          npm_config_cache: /cache/npm
+        volumes:
+          - { name: tree, mount_path: /workspace, read_only: true }
+        resources: { cpu: 1000, memory: 2Gi, timeout: 20m }
+        cache:
+          key: npm-seal-protocol-npm-audit
+          restore_keys: [npm-seal-protocol-]
+          paths: [/cache/npm]
+        network:
+          egress:
+            - preset: npm
+        transitions: []
