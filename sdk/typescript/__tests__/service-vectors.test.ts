@@ -10,6 +10,7 @@ import {
     envelopeToHeader,
     envelopeToJson,
     JwksCache,
+    MAX_SKEW_SECONDS,
     MemoryReplayStore,
     Refusal,
     Request,
@@ -145,5 +146,22 @@ describe('the issuer keys', () => {
 
     it('refuses an envelope with an unknown member', () => {
         expect(() => envelopeFromJson(Buffer.from('{"protocol":"seal/v1","extra":1}'))).toThrow(/unknown member/);
+    });
+});
+
+// aegis-architecture ITEM-47: an envelope is remembered for as long as
+// freshness still admits it. First seen when the receiver's clock is
+// MAX_SKEW_SECONDS behind its timestamp, it is still fresh MAX_SKEW_SECONDS
+// after its timestamp; a copy replayed at that edge is refused at check 4 as
+// already used, not admitted a second time.
+describe('the replay window', () => {
+    it('refuses an envelope replayed at the far edge of its freshness window', async () => {
+        const c = v.valid[0];
+        const e = envelopeFromJson(Buffer.from(JSON.stringify(c.envelope)));
+        const verify = verifier();
+        await verify.verify(e, request(c.request), e.timestamp - MAX_SKEW_SECONDS);
+        const refusal = await refusalOf(verify.verify(e, request(c.request), e.timestamp + MAX_SKEW_SECONDS));
+        expect(refusal.check).toBe('freshness');
+        expect(refusal.reason).toBe('the envelope was already used');
     });
 });

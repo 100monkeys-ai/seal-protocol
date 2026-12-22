@@ -286,7 +286,7 @@ export class JwksCache implements IssuerKeys {
 }
 
 export interface ReplayStore {
-    /** Record `key` until `expiresAt`; false when it was already recorded. */
+    /** Record `key` until `expiresAt`; false when it was already recorded. A key has expired once `now >= expiresAt`. */
     firstUse(key: string, now: number, expiresAt: number): boolean;
 }
 
@@ -461,7 +461,10 @@ export class Verifier {
         if (Math.abs(now - envelope.timestamp) > MAX_SKEW_SECONDS) {
             throw new Refusal('freshness', `timestamp ${envelope.timestamp} is not within ${MAX_SKEW_SECONDS} s of ${now}`);
         }
-        if (!this.replay.firstUse(`${jti}:${digest}`, now, now + 2 * MAX_SKEW_SECONDS)) {
+        // Remembered while freshness still admits the envelope, through
+        // now === timestamp + MAX_SKEW_SECONDS: a store drops a key at
+        // expiresAt, so the record ends one second after that.
+        if (!this.replay.firstUse(`${jti}:${digest}`, now, envelope.timestamp + MAX_SKEW_SECONDS + 1)) {
             throw new Refusal('freshness', 'the envelope was already used');
         }
     }
