@@ -4,7 +4,8 @@
  *
  * `.carbon/pipelines/seal-protocol-ci.yaml` is the checks of
  * `.github/workflows/*.yml` translated onto AEGIS: one inline manifest that
- * Carbon Forge dispatches on every lane, every landing and every cut. These
+ * Carbon Forge dispatches on every landing and every cut, and on a lane only
+ * when asked (`on: manual`), never on each of its patches. These
  * tests read it as Carbon Forge's pipeline reader takes it: exactly the keys
  * `name`, `on`, `concurrency` and `spec`, `name` the file's, `spec` an inline
  * manifest of kind Workflow. The pipeline is named for the tree, because a
@@ -83,11 +84,11 @@ describe(PIPELINE, () => {
         expect(p.spec.kind).toBe('Workflow');
     });
 
-    // Every lane gets a run: no filter on any trigger (the zaru-fleet
-    // coordinator, 2026-12-22, on zaru ITEM-1089).
-    it('runs on every lane, landing and cut', () => {
+    // A lane's patch starts no run: a lane is run when asked, once it is
+    // ready to land (Jeshua, 2026-12-23, zaru ITEM-1341).
+    it('runs on every landing and cut, and on a lane only when asked', () => {
         const on = pipeline().on as Record<string, Record<string, unknown> | null>;
-        expect(Object.keys(on).sort()).toEqual(['cut.taken', 'lane.landed', 'lane.updated']);
+        expect(Object.keys(on).sort()).toEqual(['cut.taken', 'lane.landed', 'manual']);
         for (const [event, filters] of Object.entries(on)) {
             expect(`${event}: ${JSON.stringify(filters ?? {})}`).toBe(`${event}: {}`);
         }
