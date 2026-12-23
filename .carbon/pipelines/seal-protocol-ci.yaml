@@ -185,6 +185,9 @@ spec:
         transitions: []
 
       # ---- security.yml pip-audit: Python Dependency Audit ----------------
+      # pip-audit audits every installed package, pip itself included, and the
+      # pinned image's pip (25.0.1) has published advisories. GitHub's runner
+      # had a newer one, so this state upgrades pip first.
       PIP_AUDIT:
         kind: ContainerRun
         name: Python Dependency Audit
@@ -195,6 +198,7 @@ spec:
           - |
             set -eu
             cp -a /workspace/. /src/ && cd /src/sdk/python
+            pip install --upgrade pip
             pip install pip-audit && pip install -e .
             pip-audit
         env:

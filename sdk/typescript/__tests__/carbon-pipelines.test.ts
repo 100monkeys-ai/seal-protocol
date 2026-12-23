@@ -135,6 +135,15 @@ describe(PIPELINE, () => {
         }
     });
 
+    // pip-audit audits pip itself, and the pinned Python image's pip has
+    // published advisories (zaru ITEM-1341).
+    it('upgrades pip before pip-audit audits it', () => {
+        const command = (states().PIP_AUDIT.command as string[]).join('\n');
+        const upgrade = command.indexOf('pip install --upgrade pip\n');
+        expect(upgrade).toBeGreaterThanOrEqual(0);
+        expect(upgrade).toBeLessThan(command.search(/^\s*pip-audit$/m));
+    });
+
     // Every image a state or service pulls is ours or our mirror's, or a
     // template naming a built image.
     it('pulls every image from our registry', () => {
