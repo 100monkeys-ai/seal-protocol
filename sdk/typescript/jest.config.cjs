@@ -13,4 +13,8 @@ module.exports = {
         ],
     },
     extensionsToTreatAsEsm: ['.ts'],
+    // src imports name their .js file (NodeNext); jest resolves it to the .ts source.
+    moduleNameMapper: {
+        '^(\\.{1,2}/.*)\\.js$': '$1',
+    },
 };

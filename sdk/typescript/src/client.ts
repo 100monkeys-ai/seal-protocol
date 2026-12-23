@@ -1,5 +1,5 @@
-import { Ed25519Key } from './crypto';
-import { createSealEnvelope, McpPayload } from './envelope';
+import { Ed25519Key } from './crypto.js';
+import { createSealEnvelope, McpPayload } from './envelope.js';
 import crypto from 'crypto';
 
 type AttestationResponse = {

@@ -1,4 +1,4 @@
-import { Ed25519Key } from './crypto';
+import { Ed25519Key } from './crypto.js';
 
 /**
  * Standard standard json-rpc definition constraints matching MCP payloads.

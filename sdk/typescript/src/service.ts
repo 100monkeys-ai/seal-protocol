@@ -7,8 +7,8 @@
  */
 import * as ed from '@noble/ed25519';
 import { createHash, createPublicKey, verify as rsaVerify, KeyObject } from 'crypto';
-import { Ed25519Key } from './crypto';
-import { canonicalize } from './envelope';
+import { Ed25519Key } from './crypto.js';
+import { canonicalize } from './envelope.js';
 
 export const SERVICE_PROTOCOL = 'seal/v1';
 export const SERVICE_TOKEN_TYP = 'seal-service+jwt';

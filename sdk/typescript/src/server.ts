@@ -1,6 +1,6 @@
 import * as ed from '@noble/ed25519';
-import { createCanonicalMessage, McpPayload } from './envelope';
-import { SEALError } from './client';
+import { createCanonicalMessage, McpPayload } from './envelope.js';
+import { SEALError } from './client.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
