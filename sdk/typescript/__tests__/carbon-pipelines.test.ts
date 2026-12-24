@@ -155,6 +155,25 @@ describe(PIPELINE, () => {
         expect(upgrade).toBeLessThan(command.search(/^\s*pip-audit$/m));
     });
 
+    // The engine can bind an empty folder where the tree should be, and says
+    // nothing: the copy then succeeds and a check over no file ends green. So
+    // each step looks first, and prints how many files it sees. To go once
+    // AEGIS itself refuses such a step (zaru ITEM-2026).
+    it('makes every step look for its tree before anything else', () => {
+        const first = [
+            'set -eu',
+            `trap 'echo "memory-peak $(cat /sys/fs/cgroup/memory.peak || echo unknown)"' EXIT`,
+            '[ -n "$(ls -A /workspace)" ] || { echo "the tree is not mounted"; exit 1; }',
+            'echo "tree-files $(find /workspace ! -type d | wc -l)"',
+        ];
+        const steps = Object.entries(states()).filter(([, state]) => state.kind === 'ContainerRun');
+        expect(steps.length).toBeGreaterThan(0);
+        for (const [name, state] of steps) {
+            const lines = (state.command as string[]).join('\n').split('\n').slice(0, first.length);
+            expect({ name, lines }).toEqual({ name, lines: first });
+        }
+    });
+
     // Every image a state or service pulls is ours or our mirror's, or a
     // template naming a built image.
     it('pulls every image from our registry', () => {
