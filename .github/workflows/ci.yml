@@ -4,13 +4,10 @@
 name: CI
 
 on:
+  # No paths filter: a cut of the Carbon tree is a push here, and one with no
+  # run has nothing to be compared with (Carbon Forge ADR-0229 D2, D3).
   push:
     branches: [main]
-    paths:
-      - 'sdk/typescript/**'
-      - 'sdk/python/**'
-      - 'test-vectors/**'
-      - '.github/workflows/ci.yml'
   pull_request:
     branches: [main]
     paths:

@@ -94,6 +94,17 @@ describe(PIPELINE, () => {
         }
     });
 
+    // A cut reaches GitHub as a push to main, and is compared with this
+    // pipeline's run of it until the cutover (Carbon Forge ADR-0229 D2). A
+    // commit with one side missing keeps the tree from cutting over (D3), so
+    // neither workflow that is compared may skip a push for its paths.
+    it('has a GitHub result on every push to main', () => {
+        for (const file of ['ci.yml', 'security.yml']) {
+            const on = load(`.github/workflows/${file}`).on as Record<string, unknown>;
+            expect({ file, push: on.push }).toEqual({ file, push: { branches: ['main'] } });
+        }
+    });
+
     it('starts every state from START', () => {
         expect(pipeline().spec.spec.initial_state).toBe('START');
         const all = states();
