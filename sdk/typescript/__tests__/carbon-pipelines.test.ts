@@ -84,11 +84,11 @@ describe(PIPELINE, () => {
         expect(p.spec.kind).toBe('Workflow');
     });
 
-    // A lane's patch starts no run: a lane is run when asked, once it is
-    // ready to land (Jeshua, 2026-12-23, zaru ITEM-1341).
-    it('runs on every landing and cut, and on a lane only when asked', () => {
+    // A cut's candidate starts a run, so what is cut has been tested. A
+    // landing and the cut itself start none (zaru ITEM-1341).
+    it('runs on every candidate of a cut, and on a lane only when asked', () => {
         const on = pipeline().on as Record<string, Record<string, unknown> | null>;
-        expect(Object.keys(on).sort()).toEqual(['cut.taken', 'lane.landed', 'manual']);
+        expect(Object.keys(on).sort()).toEqual(['cut.prepared', 'manual']);
         for (const [event, filters] of Object.entries(on)) {
             expect(`${event}: ${JSON.stringify(filters ?? {})}`).toBe(`${event}: {}`);
         }
