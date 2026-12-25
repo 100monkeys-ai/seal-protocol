@@ -183,6 +183,7 @@ mcp_payload = verify_seal_envelope(
     envelope: dict,
     public_key_bytes: bytes,
     max_age_seconds: int = 30,
+    replay_store: ReplayStore | None = None,
 ) -> dict
 ```
 
@@ -191,10 +192,17 @@ mcp_payload = verify_seal_envelope(
 | `envelope` | `dict` | The incoming JSON payload containing the `SealEnvelope` |
 | `public_key_bytes` | `bytes` | The raw 32-byte Ed25519 public key of the agent |
 | `max_age_seconds` | `int` | The maximum allowed age of the envelope in seconds (default: 30) |
+| `replay_store` | `ReplayStore` or `None` | Remembers admitted envelopes, so that each is admitted once; a repeat is refused with code `1003`. Default: nothing is remembered. See the notes below |
 
 **Returns** the verified `mcp_payload` if successful.
 
-**Raises** `SEALError` with the appropriate status code (1000-1005) if the envelope format is invalid, the signature is bad, or the timestamp is outside the allowed replay window.
+**Raises** `SEALError` with the appropriate status code (1000-1005) if the envelope format is invalid, the signature is bad, the timestamp is outside the allowed replay window, or the replay store has already seen the envelope.
+
+Notes on the replay store:
+
+- `MemoryReplayStore` serves one process and forgets everything when that process restarts. Several processes need one store that they share.
+- A store of your own must look up and record in one step. Its `first_use` is a plain function, not `async`; only `True` admits an envelope.
+- Two calls with the same request id and the same content in the same second count as one, because the message is signed in whole seconds.
 
 ---
 
@@ -391,6 +399,7 @@ const mcpPayload = await verifySealEnvelope(
   envelope: any,
   publicKeyBytes: Uint8Array,
   maxAgeSeconds: number = 30,
+  replayStore?: EnvelopeReplayStore,
 ): Promise<McpPayload>
 ```
 
@@ -399,10 +408,17 @@ const mcpPayload = await verifySealEnvelope(
 | `envelope` | `any` | The incoming JSON payload containing the `SealEnvelope` |
 | `publicKeyBytes` | `Uint8Array` | The raw 32-byte Ed25519 public key of the agent |
 | `maxAgeSeconds` | `number` | The maximum allowed age of the envelope in seconds (default: 30) |
+| `replayStore` | `EnvelopeReplayStore` | Remembers admitted envelopes, so that each is admitted once; a repeat is refused with code `1003`. Default: nothing is remembered. See the notes below |
 
 **Returns** the verified `mcpPayload` object if successful.
 
-**Throws** `SEALError` if the envelope format is invalid, the signature is bad, or the timestamp is outside the allowed ±30s replay window.
+**Throws** `SEALError` if the envelope format is invalid, the signature is bad, the timestamp is outside the allowed ±30s replay window, or the replay store has already seen the envelope.
+
+Notes on the replay store:
+
+- `MemoryReplayStore` serves one process and forgets everything when that process restarts. Several processes need one store that they share.
+- A store of your own must look up and record in one step. Its `firstUse` may answer with a promise; only `true` admits an envelope.
+- Two calls with the same request id and the same content in the same second count as one, because the message is signed in whole seconds.
 
 ---
 

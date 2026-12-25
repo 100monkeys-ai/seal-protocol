@@ -1,6 +1,8 @@
 import base64
+import hashlib
+import threading
 import time
-from typing import Dict, Any
+from typing import Any, Dict, Optional, Protocol
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -8,7 +10,45 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from .client import SEALError
 from .envelope import create_canonical_message
 
-def verify_seal_envelope(envelope: Dict[str, Any], public_key_bytes: bytes, max_age_seconds: int = 30) -> Dict[str, Any]:
+class ReplayStore(Protocol):
+    """Remembers which envelopes have been seen."""
+
+    def first_use(self, key: str, now: int, expires_at: int) -> bool:
+        """
+        Record `key` until `expires_at`; False when it was already recorded and
+        has not expired. A key has expired once `now >= expires_at`. Look up
+        and record in one step. Only `True` admits the envelope: any other
+        answer, a coroutine among them, refuses it.
+        """
+        ...
+
+
+class MemoryReplayStore:
+    """
+    A ReplayStore in this process's memory, for a receiver whose callers reach
+    one process. Expired keys are dropped as new ones arrive.
+    """
+
+    def __init__(self) -> None:
+        self._seen: Dict[str, int] = {}
+        self._lock = threading.Lock()
+
+    def first_use(self, key: str, now: int, expires_at: int) -> bool:
+        """See ReplayStore.first_use."""
+        with self._lock:
+            self._seen = {k: until for k, until in self._seen.items() if until > now}
+            if key in self._seen:
+                return False
+            self._seen[key] = expires_at
+            return True
+
+
+def verify_seal_envelope(
+    envelope: Dict[str, Any],
+    public_key_bytes: bytes,
+    max_age_seconds: int = 30,
+    replay_store: Optional[ReplayStore] = None,
+) -> Dict[str, Any]:
     """
     Server-side primitive to verify an incoming SealEnvelope.
     
@@ -16,17 +56,20 @@ def verify_seal_envelope(envelope: Dict[str, Any], public_key_bytes: bytes, max_
     2. Validates timestamp freshness against current server time.
     3. Reconstructs the canonical message.
     4. Cryptographically verifies the Ed25519 signature.
+    5. Given a replay store, refuses an envelope it has seen before.
     
     Args:
         envelope: The incoming JSON payload containing the SealEnvelope.
         public_key_bytes: The raw 32-byte Ed25519 public key of the agent (from their Attestation session).
         max_age_seconds: The maximum allowed age of the envelope in seconds.
+        replay_store: Where admitted envelopes are remembered while their
+            timestamp is fresh. Without one, nothing is remembered.
         
     Returns:
         The verified MCP JSON-RPC payload.
         
     Raises:
-        SEALError: If verification fails (invalid format, expired, bad signature).
+        SEALError: If verification fails (invalid format, expired, bad signature, already used).
     """
     # 1. Validate envelope structure
     if envelope.get("protocol") != "seal/v1":
@@ -80,5 +123,14 @@ def verify_seal_envelope(envelope: Dict[str, Any], public_key_bytes: bytes, max_
         public_key.verify(signature_bytes, canonical_msg)
     except InvalidSignature:
         raise SEALError("Ed25519 signature verification failed.", 1001)
+
+    # 5. Remember the message, which holds the security token, only once its
+    # signature holds. It is kept for one window longer than its timestamp is
+    # fresh, so that a call with a later clock does not drop it too early.
+    if replay_store is not None:
+        key = f"tool-call:{hashlib.sha256(canonical_msg).hexdigest()}"
+        expires_at = timestamp_unix + 2 * max_age_seconds + 1
+        if replay_store.first_use(key, current_time, expires_at) is not True:
+            raise SEALError("The envelope was already used.", 1003)
 
     return payload

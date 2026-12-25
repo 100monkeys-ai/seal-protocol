@@ -1,6 +1,16 @@
+import { createHash } from 'crypto';
 import * as ed from '@noble/ed25519';
 import { createCanonicalMessage, McpPayload } from './envelope.js';
 import { SEALError } from './client.js';
+
+/** Remembers which envelopes have been seen. A `ReplayStore` is one; a store shared by several processes may answer later. */
+export interface EnvelopeReplayStore {
+    /**
+     * Record `key` until `expiresAt`; false when it was already recorded. A key has expired once `now >= expiresAt`.
+     * Look up and record in one step. Only `true` admits the envelope.
+     */
+    firstUse(key: string, now: number, expiresAt: number): boolean | Promise<boolean>;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -31,17 +41,20 @@ function isMcpPayload(value: unknown): value is McpPayload {
  * 2. Validates timestamp freshness against current server time.
  * 3. Reconstructs the canonical message.
  * 4. Cryptographically verifies the Ed25519 signature.
+ * 5. Given a replay store, refuses an envelope it has seen before.
  * 
  * @param envelope The incoming JSON payload containing the SealEnvelope.
  * @param publicKeyBytes The raw 32-byte Ed25519 public key of the agent.
  * @param maxAgeSeconds The maximum allowed age of the envelope in seconds.
+ * @param replayStore Where admitted envelopes are remembered while their timestamp is fresh. Without one, nothing is remembered.
  * @returns The verified MCP JSON-RPC payload.
  * @throws SEALError If verification fails.
  */
 export async function verifySealEnvelope(
     envelope: unknown,
     publicKeyBytes: Uint8Array,
-    maxAgeSeconds: number = 30
+    maxAgeSeconds: number = 30,
+    replayStore?: EnvelopeReplayStore
 ): Promise<McpPayload> {
     if (!isRecord(envelope)) {
         throw new SEALError('Missing or invalid envelope object.', 1000);
@@ -112,6 +125,17 @@ export async function verifySealEnvelope(
 
     if (!isValid) {
         throw new SEALError("Ed25519 signature verification failed.", 1001);
+    }
+
+    // 5. Remember the message, which holds the security token, only once its
+    // signature holds. It is kept for one window longer than its timestamp is
+    // fresh, so that a call with a later clock does not drop it too early.
+    if (replayStore) {
+        const key = `tool-call:${createHash('sha256').update(canonicalMsg).digest('hex')}`;
+        const expiresAt = timestampUnix + 2 * maxAgeSeconds + 1;
+        if ((await replayStore.firstUse(key, currentTimeUnix, expiresAt)) !== true) {
+            throw new SEALError('The envelope was already used.', 1003);
+        }
     }
 
     return payload;
