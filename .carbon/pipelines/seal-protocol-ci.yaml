@@ -37,11 +37,13 @@
 # What the steps ask for (zaru ITEM-1939). AEGIS gives a step to whichever
 # server asks first, and three of our four have 2 CPUs and 7 GB and also run
 # production. So the Node checks run one after the other, and all that can run
-# at one time never ask for more than 2.5 GiB and 2.5 CPUs. The audits wait for
+# at one time never ask for more than 3 GiB and 2.5 CPUs. The audits wait for
 # no other check: held back by a failed one, they would have no result to
-# compare with GitHub's. The sizes
-# are estimates, not measured; ITEM-1939 says what each rests on. A step that
-# uses more memory than it names is killed (exit code 137).
+# compare with GitHub's. The
+# memory rests on the `memory-peak` lines of three runs of 2026-12-24
+# (ITEM-1939), file cache included: Lint & Build 631 MiB, Node 24 826, Node 22
+# 650, the Python steps 200, and the npm audit all of the 512 it then had. A step
+# that uses more memory than it names is killed (exit code 137).
 #
 name: seal-protocol-ci
 
@@ -73,6 +75,9 @@ spec:
     labels:
       pipeline: seal-protocol-ci
   spec:
+    # The time a step waits for room counts against the run, and a run that names
+    # no limit ends after 6 hours (AEGIS ADR-015, Update of 2026-12-23).
+    timeout: 12h
     initial_state: START
     states:
       # The initial state cannot declare needs (AEGIS ADR-015, Update of
@@ -261,7 +266,7 @@ spec:
           npm_config_cache: /cache/npm
         volumes:
           - { name: tree, mount_path: /workspace, read_only: true }
-        resources: { cpu: 500, memory: 512Mi, timeout: 20m }
+        resources: { cpu: 500, memory: 1Gi, timeout: 20m }
         cache:
           key: npm-seal-protocol-npm-audit
           restore_keys: [npm-seal-protocol-]

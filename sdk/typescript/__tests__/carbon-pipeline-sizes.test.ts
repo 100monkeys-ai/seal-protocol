@@ -15,15 +15,16 @@ import yaml from 'js-yaml';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** The most the steps that can run at one time may ask for together. */
-const MOST_MEMORY_MIB = 2560;
+const MOST_MEMORY_MIB = 3072;
 const MOST_CPU_MILLICORES = 2500;
 
 type State = { kind: string; needs?: string[]; resources?: { cpu?: number; memory?: string; timeout?: string } };
 
-const states = (): Record<string, State> =>
+const workflow = (): { timeout?: string; states: Record<string, State> } =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (yaml.safeLoad(readFileSync(path.join(repo, '.carbon/pipelines/seal-protocol-ci.yaml'), 'utf8')) as any).spec.spec
-        .states;
+    (yaml.safeLoad(readFileSync(path.join(repo, '.carbon/pipelines/seal-protocol-ci.yaml'), 'utf8')) as any).spec.spec;
+
+const states = (): Record<string, State> => workflow().states;
 
 const mebibytes = (memory: string | undefined): number => {
     const found = /^(\d+)(Mi|Gi)$/.exec(memory ?? '');
@@ -80,6 +81,18 @@ describe('what seal-protocol-ci asks of its server', () => {
             }))
             .filter(({ memory, cpu }) => memory > MOST_MEMORY_MIB || cpu > MOST_CPU_MILLICORES);
         expect(over).toEqual([]);
+    });
+
+    // Its `memory-peak` was the whole of 512 MiB in two runs of three on
+    // 2026-12-24, so what it needs may be more.
+    it('gives the npm audit room above what it was seen to use', () => {
+        expect(mebibytes(states().NPM_AUDIT.resources?.memory)).toBe(1024);
+    });
+
+    // The hours a step waits for room count against the run, and a run that
+    // names no limit has six (AEGIS ADR-015, Update of 2026-12-23).
+    it('lets the run wait for room for twelve hours', () => {
+        expect(workflow().timeout).toBe('12h');
     });
 
     // Held back by a failed check, an audit has no result to compare with
