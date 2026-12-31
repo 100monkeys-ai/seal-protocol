@@ -5,7 +5,7 @@
  * `rust/` implements the same envelope and passes the same vectors,
  * `test-vectors/service-envelope.json`.
  */
-import { createHash, createPublicKey, verify as rsaVerify, KeyObject } from 'crypto';
+import { createHash, createPublicKey, verify as verifySignature, KeyObject } from 'crypto';
 import { Ed25519Key, verifyEd25519 } from './crypto.js';
 import { canonicalize } from './envelope.js';
 
@@ -339,6 +339,14 @@ function parseJwt(token: string): Jwt | undefined {
     }
 }
 
+/** The algorithms a security token may be signed with (RFC section 4.2.1), each with its key's type and digest. */
+const TOKEN_ALGORITHMS = {
+    RS256: { keyType: 'rsa', digest: 'sha256' },
+    EdDSA: { keyType: 'ed25519', digest: null },
+} as const;
+
+type TokenAlgorithm = keyof typeof TOKEN_ALGORITHMS;
+
 const isString = (v: unknown): v is string => typeof v === 'string';
 const isInteger = (v: unknown): v is number => Number.isSafeInteger(v);
 
@@ -417,12 +425,17 @@ export class Verifier {
         return publicKey(envelope);
     }
 
-    private verifyJwt(jwt: Jwt, check: Check): void {
+    /** Verify a token's signature by `alg`, and by a published key of its type only. */
+    private verifyJwt(jwt: Jwt, alg: TokenAlgorithm, check: Check): void {
         const kid = jwt.header.kid;
         if (!isString(kid)) throw new Refusal(check, 'the token names no kid');
         const key = this.keys.key(kid);
         if (!key) throw new Refusal(check, `the issuer publishes no key ${kid}`);
-        if (!rsaVerify('sha256', jwt.signingInput, key, jwt.signature)) {
+        const { keyType, digest } = TOKEN_ALGORITHMS[alg];
+        if (key.asymmetricKeyType !== keyType) {
+            throw new Refusal(check, `alg ${alg}, but key ${kid} is of type ${String(key.asymmetricKeyType)}`);
+        }
+        if (!verifySignature(digest, jwt.signingInput, key, jwt.signature)) {
             throw new Refusal(check, 'signature: the token does not verify');
         }
     }
@@ -435,7 +448,7 @@ export class Verifier {
         if (jwt.header.typ !== SERVICE_TOKEN_TYP) {
             throw new Refusal('token_signature', `typ ${String(jwt.header.typ)}, not ${SERVICE_TOKEN_TYP}`);
         }
-        this.verifyJwt(jwt, 'token_signature');
+        this.verifyJwt(jwt, 'RS256', 'token_signature');
         const claims = asServiceClaims(jwt.claims);
         if (!claims) throw new Refusal('token_claims', 'claims: not a service token');
         return claims;
@@ -474,11 +487,16 @@ export class Verifier {
         }
         const jwt = parseJwt(actToken);
         if (!jwt) throw new Refusal('act_token', 'not a JWT');
-        if (jwt.header.alg !== 'RS256') throw new Refusal('act_token', `alg ${String(jwt.header.alg)}, not RS256`);
+        // RFC sections 4.2.1 and 7.2.2: a security token is one of the two.
+        // A service token (Appendix G.1) is RS256 alone.
+        const { alg } = jwt.header;
+        if (alg !== 'RS256' && alg !== 'EdDSA') {
+            throw new Refusal('act_token', `alg ${String(alg)}, neither RS256 nor EdDSA`);
+        }
         if (jwt.header.typ !== undefined && jwt.header.typ !== 'JWT') {
             throw new Refusal('act_token', `typ ${String(jwt.header.typ)} is not a run's security token`);
         }
-        this.verifyJwt(jwt, 'act_token');
+        this.verifyJwt(jwt, alg, 'act_token');
         const act = asActClaims(jwt.claims);
         if (!act) throw new Refusal('act_token', "claims: not a run's security token");
         if (act.iss !== this.config.issuer) throw new Refusal('act_token', `iss ${act.iss}, not ${this.config.issuer}`);
