@@ -73,6 +73,18 @@ const githubJobs = (): string[] =>
         .flatMap((file) => Object.keys(load(`.github/workflows/${file}`).jobs).map((job) => `${file} ${job}`));
 
 describe(PIPELINE, () => {
+    // Under `set -e` a command in front of `&&` may fail without ending the
+    // script: a step whose copy of the tree failed on one file went on in a
+    // folder without its files, and failed later with a sentence about another
+    // thing. So the copy stands on a line of its own.
+    it('copies its tree in no step in front of &&', () => {
+        const hidden = read(`.carbon/pipelines/${PIPELINE}.yaml`)
+            .split('\n')
+            .map((line) => line.trim())
+            .filter((line) => line.startsWith('cp ') && line.includes('&&'));
+        expect(hidden).toEqual([]);
+    });
+
     it('is the only pipeline of this tree', () => {
         expect(readdirSync(path.join(repo, '.carbon/pipelines')).sort()).toEqual([`${PIPELINE}.yaml`]);
     });

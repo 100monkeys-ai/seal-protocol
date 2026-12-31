@@ -105,7 +105,8 @@ spec:
             trap 'echo "memory-peak $(cat /sys/fs/cgroup/memory.peak || echo unknown)"' EXIT
             [ -n "$(ls -A /workspace)" ] || { echo "the tree is not mounted"; exit 1; }
             echo "tree-files $(find /workspace ! -type d | wc -l)"
-            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            cp -a /workspace/. /src/
+            cd /src/sdk/typescript
             npm ci
             npm run build
         env:
@@ -135,7 +136,8 @@ spec:
             trap 'echo "memory-peak $(cat /sys/fs/cgroup/memory.peak || echo unknown)"' EXIT
             [ -n "$(ls -A /workspace)" ] || { echo "the tree is not mounted"; exit 1; }
             echo "tree-files $(find /workspace ! -type d | wc -l)"
-            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            cp -a /workspace/. /src/
+            cd /src/sdk/typescript
             npm ci
             npm test
         env:
@@ -165,7 +167,8 @@ spec:
             trap 'echo "memory-peak $(cat /sys/fs/cgroup/memory.peak || echo unknown)"' EXIT
             [ -n "$(ls -A /workspace)" ] || { echo "the tree is not mounted"; exit 1; }
             echo "tree-files $(find /workspace ! -type d | wc -l)"
-            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            cp -a /workspace/. /src/
+            cd /src/sdk/typescript
             npm ci
             npm test
         env:
@@ -195,7 +198,8 @@ spec:
             trap 'echo "memory-peak $(cat /sys/fs/cgroup/memory.peak || echo unknown)"' EXIT
             [ -n "$(ls -A /workspace)" ] || { echo "the tree is not mounted"; exit 1; }
             echo "tree-files $(find /workspace ! -type d | wc -l)"
-            cp -a /workspace/. /src/ && cd /src/sdk/python
+            cp -a /workspace/. /src/
+            cd /src/sdk/python
             pip install -e '.[dev]'
             pytest
         env:
@@ -228,7 +232,8 @@ spec:
             trap 'echo "memory-peak $(cat /sys/fs/cgroup/memory.peak || echo unknown)"' EXIT
             [ -n "$(ls -A /workspace)" ] || { echo "the tree is not mounted"; exit 1; }
             echo "tree-files $(find /workspace ! -type d | wc -l)"
-            cp -a /workspace/. /src/ && cd /src/sdk/python
+            cp -a /workspace/. /src/
+            cd /src/sdk/python
             pip install --upgrade pip
             pip install pip-audit && pip install -e .
             pip-audit
@@ -259,7 +264,8 @@ spec:
             trap 'echo "memory-peak $(cat /sys/fs/cgroup/memory.peak || echo unknown)"' EXIT
             [ -n "$(ls -A /workspace)" ] || { echo "the tree is not mounted"; exit 1; }
             echo "tree-files $(find /workspace ! -type d | wc -l)"
-            cp -a /workspace/. /src/ && cd /src/sdk/typescript
+            cp -a /workspace/. /src/
+            cd /src/sdk/typescript
             npm ci
             npm audit --audit-level=moderate
         env:
