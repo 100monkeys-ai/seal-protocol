@@ -410,9 +410,12 @@ The following claims MUST be present:
 - `scp` (SecurityContext, REQUIRED): Short wire name for the assigned SecurityContext (see [Section 5.1](#51-securitycontext))
 - `wid` (Workload Identity, REQUIRED): Verifiable identifier for the execution environment (e.g., container ID)
 
+**Recommended Claims**:
+
+- `jti` (JWT ID, SHOULD): Unique identifier for this token (UUID v4). Conformant issuers SHOULD include it in every Security Token, so that a receiver can track replays within the token's lifetime (see [Section 9.1](#91-replay-attack-prevention)). It also names the token for revocation.
+
 **Optional Claims**:
 
-- `jti` (JWT ID): Unique identifier for this token (for revocation tracking)
 - `aud` (Audience): Intended recipient (e.g., gateway hostname)
 - `iss` (Issuer): Gateway identifier
 
