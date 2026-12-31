@@ -5,9 +5,8 @@
  * `rust/` implements the same envelope and passes the same vectors,
  * `test-vectors/service-envelope.json`.
  */
-import * as ed from '@noble/ed25519';
 import { createHash, createPublicKey, verify as rsaVerify, KeyObject } from 'crypto';
-import { Ed25519Key } from './crypto.js';
+import { Ed25519Key, verifyEd25519 } from './crypto.js';
 import { canonicalize } from './envelope.js';
 
 export const SERVICE_PROTOCOL = 'seal/v1';
@@ -520,7 +519,7 @@ async function checkEnvelopeSignature(envelope: ServiceEnvelope, jkt: string | u
     } catch (e) {
         throw new Refusal('envelope_signature', String(e));
     }
-    const ok = await ed.verifyAsync(signature, message, key, { zip215: false }).catch(() => false);
+    const ok = verifyEd25519(signature, message, key);
     if (!ok) throw new Refusal('envelope_signature', 'the signature does not verify');
     return message;
 }

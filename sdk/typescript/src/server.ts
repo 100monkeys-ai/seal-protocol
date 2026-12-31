@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import * as ed from '@noble/ed25519';
+import { verifyEd25519 } from './crypto.js';
 import { createCanonicalMessage, McpPayload } from './envelope.js';
 import { SEALError } from './client.js';
 
@@ -118,7 +118,7 @@ export async function verifySealEnvelope(
 
     let isValid: boolean;
     try {
-        isValid = await ed.verifyAsync(signatureBytes, canonicalMsg, publicKeyBytes);
+        isValid = verifyEd25519(signatureBytes, canonicalMsg, publicKeyBytes);
     } catch {
         throw new SEALError("Ed25519 signature verification failed.", 1001);
     }
