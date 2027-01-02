@@ -13,9 +13,9 @@
  * aegis-orchestrator's is `ci`.
  *
  * Every job of every GitHub workflow is in JOBS: translated, naming the
- * states that run it, or not yet, naming why. A job added to a workflow
- * without its entry fails here, as does an entry naming a job or a state that
- * is not there. ci.yml's test matrix is one state per Node line, the engines
+ * states that run it, or not yet or kept on GitHub, naming why. A job added
+ * to a workflow without its entry fails here, as does an entry naming a job or
+ * a state that is not there. ci.yml's test matrix is one state per Node line, the engines
  * floor and .nvmrc, each in that line's image (node-version.test.ts holds
  * the matrix itself to the same two).
  */
@@ -40,7 +40,7 @@ const floor = String(JSON.parse(readFileSync(path.join(sdk, 'package.json'), 'ut
 );
 const nodeLines = [...new Set([floor, major])];
 
-type Job = { states: string[] } | { notYet: string };
+type Job = { states: string[] } | { notYet: string } | { github: string };
 
 /** Every job of .github/workflows, by workflow file and job id. */
 const JOBS: Record<string, Job> = {
@@ -49,8 +49,8 @@ const JOBS: Record<string, Job> = {
     'ci.yml python-test': { states: ['PYTHON_TEST'] },
     'security.yml pip-audit': { states: ['PIP_AUDIT'] },
     'security.yml npm-audit': { states: ['NPM_AUDIT'] },
-    'security.yml codeql': {
-        notYet: 'CodeQL reports to GitHub code scanning, which has no Carbon counterpart; it stays on GitHub until the cutover names its replacement (ADR-0229 D2)',
+    'codeql.yml codeql': {
+        github: 'the licence of CodeQL allows it in a pipeline only for open source hosted on GitHub.com; it scans each cut on the mirror, after the cutover too (ADR-0229 D1.6, zaru ITEM-719)',
     },
     'npm-publish.yml verify': {
         notYet: 'runs on a version tag only, ahead of the GitHub Packages publish it guards, and moves with that publish at the cutover',
@@ -141,9 +141,29 @@ describe(PIPELINE, () => {
                 expect(what.states.length).toBeGreaterThan(0);
                 expect(what.states.filter((s) => !(s in all)).map((s) => `${job}: ${s}`)).toEqual([]);
             } else {
-                expect(what.notYet.trim()).not.toBe('');
+                expect(('github' in what ? what.github : what.notYet).trim()).not.toBe('');
             }
         }
+    });
+
+    // The cutover removes the workflows whose jobs run on Carbon. CodeQL has
+    // no such job, so it needs a file of its own that starts by itself.
+    // Removing that file fails here, so the scan cannot end unnoticed.
+    it('keeps CodeQL on GitHub, in a workflow that needs no other', () => {
+        const { on, jobs } = load('.github/workflows/codeql.yml');
+        expect(Object.keys(on).sort()).toEqual(['pull_request', 'push', 'schedule']);
+        expect(on.push).toEqual({ branches: ['main'] });
+        expect(Object.keys(jobs)).toEqual(['codeql']);
+
+        const { steps, permissions, ...job } = jobs.codeql;
+        expect(Object.keys(job).sort()).toEqual(['name', 'runs-on']);
+        expect(permissions['security-events']).toBe('write');
+        expect(steps.map((s: { uses: string }) => s.uses.split('@')[0])).toEqual([
+            'actions/checkout',
+            'github/codeql-action/init',
+            'github/codeql-action/analyze',
+        ]);
+        expect(steps[1].with.languages.split(',').sort()).toEqual(['actions', 'javascript-typescript', 'python']);
     });
 
     it('tests each Node line in its own image, and runs every other Node job on .nvmrc', () => {
